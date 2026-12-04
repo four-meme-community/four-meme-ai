@@ -1,5 +1,6 @@
 import { basename, dirname, resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import {
   createPublicClient,
   createWalletClient,
@@ -51,6 +52,7 @@ export interface CreateInput {
   twitterUrl?: string;
   presaleQuote?: string;
   maxCreateFeeWei?: string;
+  expectedContextHash?: string;
   feePlan?: boolean;
   totalSupply?: string;
   saleAmount?: string;
@@ -125,6 +127,9 @@ export function loadCreateInput(filePath: string): CreateInput {
   if (input.maxCreateFeeWei !== undefined && !/^\d+$/.test(String(input.maxCreateFeeWei))) {
     throw new Error('maxCreateFeeWei must be a non-negative integer string');
   }
+  if (input.expectedContextHash !== undefined && !/^0x[0-9a-fA-F]{64}$/.test(input.expectedContextHash)) {
+    throw new Error('expectedContextHash must be a SHA-256 hex string from openfour-preview');
+  }
   if (input.extraPayload && (typeof input.extraPayload !== 'object' || Array.isArray(input.extraPayload))) {
     throw new Error('extraPayload must be an object');
   }
@@ -153,14 +158,25 @@ export async function searchTemplates(): Promise<unknown[]> {
   return response.data;
 }
 
-export async function getTemplateConfig(templateId: string, quoteSymbol?: string): Promise<Record<string, unknown>> {
+export async function getTemplateConfigs(templateId: string): Promise<Record<string, unknown>[]> {
   const response = await apiJson(`/public/token_template/config?templateId=${checkedId(templateId)}`);
   if (!Array.isArray(response.data) || response.data.length === 0) throw new Error('Template has no quote configuration');
-  const configs = response.data.map((item) => asObject(item, 'template config'));
-  if (!quoteSymbol) return configs[0];
+  return response.data.map((item) => asObject(item, 'template config'));
+}
+
+export function selectTemplateConfig(configs: Record<string, unknown>[], quoteSymbol?: string): Record<string, unknown> {
+  if (configs.length === 0) throw new Error('Template has no quote configuration');
+  if (!quoteSymbol) {
+    if (configs.length > 1) throw new Error('Template offers multiple quote assets; set quoteSymbol explicitly');
+    return configs[0];
+  }
   const selected = configs.find((item) => String(item.symbol).toLowerCase() === quoteSymbol.toLowerCase());
   if (!selected) throw new Error(`Template does not support quote symbol ${quoteSymbol}`);
   return selected;
+}
+
+export async function getTemplateConfig(templateId: string, quoteSymbol?: string): Promise<Record<string, unknown>> {
+  return selectTemplateConfig(await getTemplateConfigs(templateId), quoteSymbol);
 }
 
 function descriptor(raw: Record<string, unknown>): ParamDescriptor {
@@ -201,6 +217,20 @@ export async function getCreateSchema(templateId: string) {
   if (modules.length !== MODULES.length) throw new Error('Unexpected number of module schemas');
   const schemas = Object.fromEntries(MODULES.map((name, index) => [name, moduleSchema(modules[index])])) as Schemas;
   return { templateId, registry: OPENFOUR_REGISTRY_BSC, core, tools, base, schemas };
+}
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, item]) => [key, canonical(item)]));
+  }
+  return value;
+}
+
+export function creationContextHash(config: Record<string, unknown>, schema: Pick<Awaited<ReturnType<typeof getCreateSchema>>, 'base' | 'schemas'>): string {
+  const data = JSON.stringify(canonical({ config, base: schema.base, schemas: schema.schemas }));
+  return `0x${createHash('sha256').update(data).digest('hex')}`;
 }
 
 function zeroValue(type: string): unknown {
@@ -341,6 +371,9 @@ export async function createViaApi(input: CreateInput): Promise<CreateData> {
   ]);
   if (typeof config.symbolAddress !== 'string' || !isAddress(config.symbolAddress)) {
     throw new Error('Template config has no valid quote asset');
+  }
+  if (input.expectedContextHash && creationContextHash(config, schema).toLowerCase() !== input.expectedContextHash.toLowerCase()) {
+    throw new Error('OpenFour template configuration or on-chain schema changed since preview; refresh preview and review the new values');
   }
   // Validate required module values before login or image upload.
   buildCreatePayload(input, config, schema.schemas, input.imgUrl ?? '<uploaded at create time>');

@@ -5,11 +5,29 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decodeAbiParameters, decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionResult } from 'viem';
 import { OPENFOUR_CORE_ABI, OPENFOUR_REGISTRY_ABI, OPENFOUR_TOOLS_ABI } from '../skills/four-meme-integration/scripts/openfour-abi.ts';
-import { buildCreatePayload, computeCreatePayment, CREATE_ARG_ABI, createViaApi, decodeCreateArg, encodeModuleParams, normalizeCreateArg, OPENFOUR_REGISTRY_BSC, prepareChain, tokenAddressFromLogs } from '../skills/four-meme-integration/scripts/openfour.ts';
+import { buildCreatePayload, computeCreatePayment, CREATE_ARG_ABI, createViaApi, creationContextHash, decodeCreateArg, encodeModuleParams, normalizeCreateArg, OPENFOUR_REGISTRY_BSC, prepareChain, selectTemplateConfig, tokenAddressFromLogs } from '../skills/four-meme-integration/scripts/openfour.ts';
 
 const quote = '0x1111111111111111111111111111111111111111';
 const otherQuote = '0x2222222222222222222222222222222222222222';
 const empty = { kind: 'empty', version: 1, params: [] };
+
+test('multiple live quote configurations require an explicit selection', () => {
+  const configs = [{ symbol: 'BNB', symbolAddress: quote }, { symbol: 'USDT', symbolAddress: otherQuote }];
+  assert.throws(() => selectTemplateConfig(configs), /multiple quote assets/);
+  assert.equal(selectTemplateConfig(configs, 'usdt').symbolAddress, otherQuote);
+  assert.throws(() => selectTemplateConfig(configs, 'BAD'), /does not support/);
+  assert.equal(selectTemplateConfig([configs[0]]).symbol, 'BNB');
+});
+
+test('creation context hash changes with current schema and config defaults', () => {
+  const config = { symbol: 'BNB', totalSupply: '1000' };
+  const schema = { base: [], schemas: { token: empty } };
+  const hash = creationContextHash(config, schema);
+  assert.match(hash, /^0x[0-9a-f]{64}$/);
+  assert.equal(hash, creationContextHash({ totalSupply: '1000', symbol: 'BNB' }, schema));
+  assert.notEqual(hash, creationContextHash({ ...config, totalSupply: '2000' }, schema));
+  assert.notEqual(hash, creationContextHash(config, { base: [], schemas: { token: { ...empty, version: 2 } } }));
+});
 
 test('module values use one ABI tuple and preserve decimal precision', () => {
   const schema = { kind: 'custom', version: 1, params: [
@@ -160,7 +178,10 @@ test('OpenFour API creation uses template schema, BSC login and signed response'
       if (path.endsWith('/private/token_template/token/create')) return response({ code: 0, data: [{ createArg, signature: `0x${'a'.repeat(130)}`, tokenId: '42' }] });
       throw new Error(`Unexpected API request ${path}`);
     };
-    const result = await createViaApi({ templateId: '1778027615722', name: 'Example', shortName: 'EX', desc: 'description', imagePath });
+    const input = { templateId: '1778027615722', name: 'Example', shortName: 'EX', desc: 'description', imagePath };
+    await assert.rejects(createViaApi({ ...input, expectedContextHash: `0x${'0'.repeat(64)}` }), /changed since preview/);
+    assert.equal(calls.some((call) => call.path.endsWith('/private/user/nonce/generate')), false);
+    const result = await createViaApi(input);
     assert.equal(result.createArg, createArg);
     assert.equal(result.tokenId, '42');
     assert.equal(calls.find((call) => call.path.endsWith('/private/user/nonce/generate')).body.networkCode, 0);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
-import { buildCreatePayload, createOnChain, createViaApi, getCreateSchema, getTemplateConfig, loadCreateInput, prepareChain, searchTemplates, type CreateData } from './openfour.js';
+import { buildCreatePayload, createOnChain, createViaApi, creationContextHash, getCreateSchema, getTemplateConfig, getTemplateConfigs, loadCreateInput, prepareChain, searchTemplates, selectTemplateConfig, type CreateData } from './openfour.js';
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
@@ -11,10 +11,12 @@ async function main() {
     case 'schema': {
       const templateId = args[0];
       if (!templateId) throw new Error('Usage: fourmeme openfour-schema <templateId> [quoteSymbol]');
-      const [schema, config] = await Promise.all([
-        getCreateSchema(templateId), getTemplateConfig(templateId, args[1]),
+      const [schema, quoteConfigs] = await Promise.all([
+        getCreateSchema(templateId), getTemplateConfigs(templateId),
       ]);
-      console.log(JSON.stringify({ ...schema, templateConfig: config }, null, 2));
+      const config = args[1] ? selectTemplateConfig(quoteConfigs, args[1])
+        : quoteConfigs.length === 1 ? quoteConfigs[0] : null;
+      console.log(JSON.stringify({ ...schema, quoteConfigs, templateConfig: config }, null, 2));
       break;
     }
     case 'preview': {
@@ -23,9 +25,14 @@ async function main() {
       const [schema, config] = await Promise.all([
         getCreateSchema(input.templateId), getTemplateConfig(input.templateId, input.quoteSymbol),
       ]);
+      const contextHash = creationContextHash(config, schema);
+      if (input.expectedContextHash && contextHash.toLowerCase() !== input.expectedContextHash.toLowerCase()) {
+        throw new Error('OpenFour template configuration or on-chain schema changed since preview; review the new values');
+      }
       const payload = buildCreatePayload(input, config, schema.schemas, input.imgUrl ?? '<uploaded at create time>');
       console.log(JSON.stringify({ previewOnly: true, core: schema.core, quoteAsset: config.symbolAddress,
-        createFee: config.createFee, quoteDecimals: config.decimals, payload }, null, 2));
+        createFee: config.createFee, quoteDecimals: config.decimals,
+        contextHash, payload }, null, 2));
       break;
     }
     case 'quote': {

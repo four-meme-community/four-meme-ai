@@ -1,7 +1,7 @@
 ---
 name: four-meme-ai
 description: |
-  CLI tool for creating and trading meme tokens on Four.Meme (BSC), with structured JSON outputs for config, token details, pricing quotes, on-chain events, and TaxToken fee configuration.
+  Create and trade classic Four.Meme and OpenFour tokens on BSC. Guide OpenFour creation from live template and on-chain preset schemas; use the CLI for validation, signing, transactions, and structured query results.
 
   
 
@@ -146,7 +146,11 @@ Chain: **BSC only** (Arbitrum/Base not supported).
 
 ### OpenFour create (separate from classic create)
 
-OpenFour uses `/private/token_template/token/create` and `OpenFourCore.createToken`, not the classic `/private/token/create` and TokenManager2. First run `openfour-templates` and `openfour-schema` to choose the template, quote asset, and module fields. Prepare a config JSON with `templateId`, `name`, `shortName`, `desc`, `imagePath` or `imgUrl`, `quoteSymbol`, `presaleQuote`, and any required module `fields`; see [OpenFour creation](references/openfour-create.md). Run `openfour-preview` and present the template, quote asset, advertised fee/presale values, and module parameters before `openfour-create-api`. That command writes to the Four.Meme API. Then run `openfour-quote` on its output and present the exact signed creation fee, presale budget, and native transaction value before `openfour-create-chain`, which may submit an ERC20 approval first. Obtain explicit user confirmation for these operations after presenting the relevant parameters and costs. Use the split flow for agent-driven creation so the exact signed values can be reviewed before the chain transaction. Do not run creation commands while merely exploring a template or preparing a plan.
+OpenFour uses `/private/token_template/token/create` and `OpenFourCore.createToken`. For a guided creation request, follow [OpenFour creation](references/openfour-create.md), especially its **Agent-guided creation** section. Use the skill to turn the user's intent into a minimal config; use the CLI's current API and on-chain schema for field selection, defaults, validation, and encoding. Do not maintain preset IDs, module parameter lists, or encoded defaults in the skill, and do not infer required values from a preset's name. The classic creation flow below does not define OpenFour fields.
+
+Discover templates with `openfour-templates`, then read the selected template's current `openfour-schema`, including all `quoteConfigs`. If several quote configurations are available, have the user choose one explicitly. Ask only for user-facing values missing from the selected schema/config; include only user-supplied or deterministically prepared module overrides in `fields` and let `openfour-preview` apply current schema defaults. Resolve special setup from current schema/module metadata and authoritative OpenFour documentation; if an input needs a helper the CLI does not provide, explain the gap instead of inventing a value. Run `openfour-preview` and reconcile any validation error against a fresh schema before requesting a signature. Copy its `contextHash` into `expectedContextHash` in the config before `openfour-create-api`; that command rejects schema/config drift before signing in.
+
+Present the selected template, quote asset, user overrides, defaults shown by the current schema/config, advertised fee and presale budget before `openfour-create-api`. That command fetches schema again and writes to the Four.Meme API. Then use `openfour-quote` on its signed output and present the exact signed fee, presale, and native value before `openfour-create-chain`, which may approve ERC20 first. Obtain explicit user confirmation for each operation after showing its parameters and costs. Use the split flow for agent-driven creation; do not run creation commands while exploring or planning. If the API or schema changed after preview, re-read and re-preview rather than silently reusing a stale config or signature.
 
 ### OpenFour trading (separate from classic trading)
 

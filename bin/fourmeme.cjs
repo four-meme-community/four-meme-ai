@@ -89,10 +89,10 @@ Commands and parameters:
     List published OpenFour templates on BSC. Read-only.
 
   openfour-schema <templateId> [quoteSymbol]
-    Get template config and on-chain module parameter schemas. Read-only.
+    Get all quote choices and on-chain module parameter schemas. Read-only.
 
   openfour-preview <config.json>
-    Validate and preview an OpenFour create payload. Read-only; no login or upload.
+    Validate and preview an OpenFour create payload and contextHash. Read-only.
 
   openfour-quote <api-output.json|->
     Decode signed createArg to inspect fee, presale and native value. Read-only.

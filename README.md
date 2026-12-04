@@ -33,8 +33,8 @@ When the user needs to create or trade meme tokens on four.meme (BSC), use the *
 | `create-chain` | `<createArgHex>` `<signatureHex>` `[--value=<wei>]` or `--` (stdin JSON) | Submit createToken on BSC. Env: PRIVATE_KEY. |
 | `create-instant` | `--image=` `--name=` `--short-name=` `--desc=` `--label=` `[--web-url=]` `[--twitter-url=]` `[--telegram-url=]` `[--pre-sale=<BNB>]` `[--fee-plan=false]` `[--value=<wei>]` `[--tax-options=<path>]` or `[--tax-token --tax-fee-rate=5 ...]` | One-shot create (API + chain). Same options as create-api plus `--value=` override. Env: PRIVATE_KEY. |
 | `openfour-templates` | *(none)* | List OpenFour templates (BSC). Read-only. |
-| `openfour-schema` | `<templateId>` `[quoteSymbol]` | Template config and on-chain module schemas. Read-only. |
-| `openfour-preview` | `<config.json>` | Preview encoded OpenFour creation payload and template fee. Read-only. |
+| `openfour-schema` | `<templateId>` `[quoteSymbol]` | All current quote choices and on-chain module schemas. Read-only. |
+| `openfour-preview` | `<config.json>` | Preview encoded OpenFour creation payload, template fee and context hash. Read-only. |
 | `openfour-quote` | `<api-output.json\|->` | Decode signed creation fee and presale amounts. Read-only. |
 | `openfour-create-api` | `<config.json>` | Login, upload image if needed, and get signed createArg. Env: PRIVATE_KEY. |
 | `openfour-create-chain` | `<api-output.json\|->` | Simulate and submit OpenFourCore.createToken; may approve ERC20 presale quote. Env: PRIVATE_KEY. |
