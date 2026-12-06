@@ -1,7 +1,7 @@
 ---
 name: four-meme-ai
 description: |
-  CLI tool for creating and trading meme tokens on Four.Meme (BSC), with structured JSON outputs for config, token details, pricing quotes, on-chain events, and TaxToken fee configuration.
+  Create and trade classic Four.Meme and OpenFour tokens on BSC. Guide OpenFour creation from live template and on-chain preset schemas; use the CLI for validation, signing, transactions, and structured query results.
 
   
 
@@ -16,7 +16,7 @@ metadata:
 ## [Agent must follow] User agreement and security notice on first use
 
 When responding to any user request about fourmeme or this skill, **you must first** present the content below in this order: **User Agreement, then Security Notice**, and state clearly that by choosing to continue, the user agrees to the User Agreement.  
-Until the user has explicitly agreed or confirmed to continue, **do not** run `create-api`, `create-chain`, `buy`, `sell`, `send`, or `8004-register` (any operation that uses the private key or writes to the chain). Read-only commands (e.g. `config`, `token-info`, `quote-buy`, `8004-balance`) may be run while or after presenting the notice.
+Until the user has explicitly agreed or confirmed to continue, **do not** run `create-api`, `create-chain`, `openfour-create-api`, `openfour-create-chain`, `openfour-create-instant`, `openfour-trade`, `buy`, `sell`, `send`, or `8004-register` (any operation that uses the private key or writes to the chain). Read-only commands (e.g. `config`, `token-info`, `quote-buy`, `openfour-templates`, `openfour-schema`, `openfour-preview`, `openfour-quote`, `openfour-trade-quote`, `8004-balance`) may be run while or after presenting the notice.
 
 **Language selection**: Present the User Agreement and Security Notice **in the user’s language**. If the user is writing in **Traditional Chinese (繁體中文)**, use the **繁體中文** block below; otherwise use the **English** block.
 
@@ -134,8 +134,28 @@ Set **PRIVATE_KEY** and optionally **BSC_RPC_URL** via the process environment s
 | Events | `fourmeme events <fromBlock> [toBlock]` | TokenCreate / Purchase / Sale / LiquidityAdded |
 | Tax token info | `fourmeme tax-info <tokenAddress>` | Fee/tax config for TaxToken |
 | Read-only check | `fourmeme verify` | Run config + events (last 50 blocks) |
+| OpenFour template list | `fourmeme openfour-templates` | List BSC templates (read-only) |
+| OpenFour quote assets | `fourmeme openfour-quotes <templateId> [filter]` | List/filter live quote assets, decimals, and raise defaults |
+| OpenFour schema | `fourmeme openfour-schema <templateId> [quoteSymbol]` | Read template config and module schemas |
+| OpenFour preview | `fourmeme openfour-preview <config.json>` | Validate and encode a creation payload (read-only) |
+| OpenFour signed quote | `fourmeme openfour-quote <api-output.json>` | Inspect exact signed fee and presale amounts (read-only) |
+| OpenFour create | `fourmeme openfour-create-api <config.json>` → `fourmeme openfour-create-chain <api-output.json>` or `fourmeme openfour-create-instant <config.json>` | Create via OpenFour API and Core; needs PRIVATE_KEY |
+| OpenFour trade quote | `fourmeme openfour-trade-quote <config.json>` | Read-only estimate and transaction limits |
+| OpenFour trade | `fourmeme openfour-trade <config.json>` | Buy or sell through Core during Trading phase; needs PRIVATE_KEY |
 
 Chain: **BSC only** (Arbitrum/Base not supported).
+
+### OpenFour create (separate from classic create)
+
+OpenFour uses `/private/token_template/token/create` and `OpenFourCore.createToken`. For a guided creation request, follow [OpenFour creation](references/openfour-create.md), especially its **Agent-guided creation** section. Use the skill to turn the user's intent into a minimal config; use the CLI's current API and on-chain schema for field selection, defaults, validation, and encoding. Do not maintain preset IDs, module parameter lists, or encoded defaults in the skill, and do not infer required values from a preset's name. The classic creation flow below does not define OpenFour fields.
+
+Discover templates with `openfour-templates`, then read `openfour-quotes` and the selected template's current `openfour-schema`. If several quote configurations are available, have the user choose one explicitly by symbol and contract address; put the address in `quoteSymbol` when symbols are duplicated. Check the selected quote asset's decimals; `presaleQuote` and `raisedAmount` are decimal amounts of that asset, while creation fee and native value are BNB. Ask only for user-facing values missing from the selected schema/config; include only user-supplied or deterministically prepared module overrides in `fields` and let `openfour-preview` apply current schema defaults. Resolve special setup from current schema/module metadata and authoritative OpenFour documentation; if an input needs a helper the CLI does not provide, explain the gap instead of inventing a value. Run `openfour-preview` and reconcile any validation error against a fresh schema before requesting a signature. Copy its `contextHash` into `expectedContextHash` in the config before `openfour-create-api`; that command rejects schema/config drift before signing in.
+
+Present the selected template, quote symbol/address/decimals, user overrides, defaults shown by the current schema/config, advertised BNB fee and presale amount in quote-asset units before `openfour-create-api`. That command fetches schema again and writes to the Four.Meme API. Then use `openfour-quote` on its signed output and present the exact signed BNB fee, quote-asset presale budget, and native BNB transaction value before `openfour-create-chain`, which may approve ERC20 first. If quote metadata cannot be read, stop and verify its decimals and address before submission. Obtain explicit user confirmation for each operation after showing its parameters and costs. Use the split flow for agent-driven creation; do not run creation commands while exploring or planning. If the API or schema changed after preview, re-read and re-preview rather than silently reusing a stale config or signature.
+
+### OpenFour trading (separate from classic trading)
+
+OpenFour tokens use `OpenFourTools` for estimates and `OpenFourCore` for internal-market trades. Read [OpenFour trading](references/openfour-trade.md). Prepare a trade config with token, trader, side, mode, `amountBaseUnits`, slippageBps, settlement, and any required proof. Run `openfour-trade-quote` and present the quote asset's symbol/address/decimals, payment or proceeds in the settlement asset, approval, slippage limit and maximum native value before `openfour-trade`. Do not treat all quote assets as 18-decimal wei. If metadata is unavailable, verify the asset and base-unit amount before submission. Obtain explicit confirmation for the trade after showing those values. The execution command re-quotes using the signing wallet, may submit an ERC20 approval, simulates, and sends the Core transaction. It rejects non-Trading phases; never route a migrated token through this command.
 
 ### Create token (full flow)
 
