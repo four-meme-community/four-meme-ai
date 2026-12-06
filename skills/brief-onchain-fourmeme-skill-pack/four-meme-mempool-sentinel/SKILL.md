@@ -39,8 +39,8 @@ description: Builds real-time pending-transaction watchlists for Four.meme and u
    - crowding score.
 4. Confirm with chain events before escalation:
    ```bash
-   npx fourmeme events <fromBlock> [toBlock]
-   npx fourmeme token-info <tokenAddress>
+   npx @four-meme/four-meme-ai@1.0.9 events <fromBlock> [toBlock]
+   npx @four-meme/four-meme-ai@1.0.9 token-info <tokenAddress>
    ```
 5. Emit dual-state alerts:
    - `pending_signal` (unconfirmed).

@@ -23,8 +23,7 @@ description: Plans TaxToken creation with fee-split sanity checks, anti-sniping 
   "taxDivideRate": 0,
   "taxLiquidityRate": 100,
   "taxRecipientRate": 0,
-  "budgetBnb": 0.01,
-  "dryRun": true
+  "budgetBnb": 0.01
 }
 ```
 
@@ -32,29 +31,30 @@ description: Plans TaxToken creation with fee-split sanity checks, anti-sniping 
 
 1. Run baseline checks:
    ```bash
-   npx fourmeme verify
+   npx @four-meme/four-meme-ai@1.0.9 verify
    ```
 2. Build tax config and validate hard constraints before any write:
    - all rates in allowed ranges.
    - `burn + divide + liquidity + recipient = 100`.
    - recipient address required when recipient rate > 0.
-3. Dry-run the command preview (recommended):
+3. Show this command as text for review; do not run it as a dry run. `create-instant` writes to the API and blockchain:
    ```bash
-   npx fourmeme create-instant --image=... --name=... --short-name=... --desc=... --label=... --tax-token --tax-fee-rate=5 --tax-burn-rate=0 --tax-divide-rate=0 --tax-liquidity-rate=100 --tax-recipient-rate=0
+   npx @four-meme/four-meme-ai@1.0.9 create-instant --image=... --name=... --short-name=... --desc=... --label=... --tax-token --tax-fee-rate=5 --tax-burn-rate=0 --tax-divide-rate=0 --tax-liquidity-rate=100 --tax-recipient-rate=0
    ```
    Or use `create-api` -> `create-chain` if the user wants two-step control.
-4. Ask explicit confirmation with final fee table and expected BNB spend.
-5. Execute create only after confirmation.
+4. Ask explicit confirmation with the final fee breakdown and expected BNB spend. If using the split flow, obtain approval before `create-api` and again before `create-chain`.
+5. Execute creation only after confirmation.
 6. Post-create reconciliation:
    ```bash
-   npx fourmeme tax-info <tokenAddress>
-   npx fourmeme token-info <tokenAddress>
-   npx fourmeme events <fromBlock> [toBlock]
+   npx @four-meme/four-meme-ai@1.0.9 tax-info <tokenAddress>
+   npx @four-meme/four-meme-ai@1.0.9 token-info <tokenAddress>
+   npx @four-meme/four-meme-ai@1.0.9 events <fromBlock> [toBlock]
    ```
 
 ## Guardrails
 
 - Never accept plain-text private keys in chat.
+- The CLI has no `dryRun` option for creation. Never execute `create-instant` while only previewing a plan.
 - Treat anti-sniping windows and tax defaults as risk controls, not guaranteed protection.
 - Refuse execution when fee splits are invalid or ambiguous.
 - Keep trading disabled in the same turn unless user separately confirms trade intent.

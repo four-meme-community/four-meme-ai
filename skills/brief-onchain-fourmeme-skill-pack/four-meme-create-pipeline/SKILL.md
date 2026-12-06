@@ -22,8 +22,7 @@ description: Plans and executes Four.meme two-step token creation (create-api th
   "description": "Agent launch token for BSC growth",
   "logoPath": "./assets/mac.png",
   "label": "Meme",
-  "budgetBnb": 0.01,
-  "dryRun": true
+  "budgetBnb": 0.01
 }
 ```
 
@@ -31,27 +30,29 @@ description: Plans and executes Four.meme two-step token creation (create-api th
 
 1. Run read-only health checks first:
    ```bash
-   npx fourmeme verify
+   npx @four-meme/four-meme-ai@1.0.9 verify
    ```
-2. Collect creation payload and render a command preview before any write transaction:
+2. Collect the creation fields and show the exact command and expected spend for review. This is a plan, not a CLI dry run.
+3. Obtain approval before calling `create-api`: it signs in, uploads the image, and writes to the creation API.
+4. Request signed creation arguments and save them for review:
    ```bash
-   npx fourmeme create-api <args...>
+   npx @four-meme/four-meme-ai@1.0.9 create-api --image=<path> --name=<name> --short-name=<symbol> --desc=<description> --label=<label> > signed-create.json
    ```
-3. Ask for explicit final confirmation (`CONFIRM_CREATE`) with symbol, expected spend, and wallet address.
-4. Execute on-chain creation only after confirmation:
+5. Check `signed-create.json`, including `creationFeeWei`, and obtain explicit final confirmation (`CONFIRM_CREATE`) with symbol, spend, and wallet address.
+6. Execute on-chain creation only after confirmation:
    ```bash
-   npx fourmeme create-chain <args...>
+   npx @four-meme/four-meme-ai@1.0.9 create-chain -- < signed-create.json
    ```
-5. Reconcile output with info/events:
+7. Reconcile output with info/events:
    ```bash
-   npx fourmeme token-info <tokenAddress>
-   npx fourmeme events <fromBlock> [toBlock]
+   npx @four-meme/four-meme-ai@1.0.9 token-info <tokenAddress>
+   npx @four-meme/four-meme-ai@1.0.9 events <fromBlock> [toBlock]
    ```
 
 ## Guardrails
 
-- Never execute `create-chain` without explicit user confirmation.
-- Default to `dryRun=true` when user intent is ambiguous.
+- Never execute `create-api` or `create-chain` without explicit user confirmation for that step.
+- If user intent is ambiguous, stop at the read-only plan; the CLI has no `dryRun` option for creation.
 - Refuse to process plain-text private keys in chat or logs.
 - Abort if chain is not BSC or if verification fails.
 

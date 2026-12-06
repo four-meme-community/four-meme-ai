@@ -27,8 +27,8 @@ description: Runs a human-in-the-loop agentic operating loop for Four.meme (disc
 
 1. Discover candidates (read-only):
    ```bash
-   npx fourmeme token-list
-   npx fourmeme token-rankings
+   npx @four-meme/four-meme-ai@1.0.9 token-list
+   npx @four-meme/four-meme-ai@1.0.9 token-rankings Hot
    ```
 2. Score each candidate with a fixed rubric:
    - liquidity quality
@@ -39,14 +39,14 @@ description: Runs a human-in-the-loop agentic operating loop for Four.meme (disc
 4. Ask for explicit confirmation on every write action.
 5. Execute using trade commands from the approved plan:
    ```bash
-   npx fourmeme quote-buy ...
-   npx fourmeme buy ...
-   npx fourmeme quote-sell ...
-   npx fourmeme sell ...
+   npx @four-meme/four-meme-ai@1.0.9 quote-buy <tokenAddress> 0 <fundsWei>
+   npx @four-meme/four-meme-ai@1.0.9 buy <tokenAddress> funds <fundsWei> <minAmountWei>
+   npx @four-meme/four-meme-ai@1.0.9 quote-sell <tokenAddress> <amountWei>
+   npx @four-meme/four-meme-ai@1.0.9 sell <tokenAddress> <amountWei> <minFundsWei>
    ```
 6. Monitor and journal:
    ```bash
-   npx fourmeme events <fromBlock> [toBlock]
+   npx @four-meme/four-meme-ai@1.0.9 events <fromBlock> [toBlock]
    ```
    Record rationale, execution hash, and post-trade outcome.
 

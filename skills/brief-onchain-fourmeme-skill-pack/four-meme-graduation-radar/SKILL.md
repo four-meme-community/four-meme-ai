@@ -27,17 +27,17 @@ description: Tracks graduation and migration signals from Four.meme bonding curv
 
 1. Pull graduation candidates first:
    ```bash
-   npx fourmeme token-rankings Graduated --barType=HOUR24
-   npx fourmeme token-list --listedPancake=true --pageIndex=1 --pageSize=30
+   npx @four-meme/four-meme-ai@1.0.9 token-rankings Graduated --barType=HOUR24
+   npx @four-meme/four-meme-ai@1.0.9 token-list --listedPancake=true --pageIndex=1 --pageSize=30
    ```
 2. Confirm current token state:
    ```bash
-   npx fourmeme token-info <tokenAddress>
-   npx fourmeme token-get <tokenAddress>
+   npx @four-meme/four-meme-ai@1.0.9 token-info <tokenAddress>
+   npx @four-meme/four-meme-ai@1.0.9 token-get <tokenAddress>
    ```
 3. Reconcile migration by events in a fixed window:
    ```bash
-   npx fourmeme events <fromBlock> [toBlock]
+   npx @four-meme/four-meme-ai@1.0.9 events <fromBlock> [toBlock]
    ```
    Focus on `LiquidityAdded` + first post-migration swap activity.
 4. Optional enrichment via Bitquery Four Meme API:

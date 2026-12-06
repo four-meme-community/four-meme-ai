@@ -28,12 +28,13 @@ description: Creates quote-first Four.meme buy and sell execution plans with sli
 
 1. Confirm token metadata and manager version:
    ```bash
-   npx fourmeme token-info <tokenAddress>
+   npx @four-meme/four-meme-ai@1.0.9 token-info <tokenAddress>
    ```
 2. Generate quote before execution:
    ```bash
-   npx fourmeme quote-buy <tokenAddress> <amountOrFunds>
-   npx fourmeme quote-sell <tokenAddress> <amountWei>
+   npx @four-meme/four-meme-ai@1.0.9 quote-buy <tokenAddress> <amountWei> 0
+   npx @four-meme/four-meme-ai@1.0.9 quote-buy <tokenAddress> 0 <fundsWei>
+   npx @four-meme/four-meme-ai@1.0.9 quote-sell <tokenAddress> <amountWei>
    ```
 3. Validate quote against policy:
    - `slippageBps <= maxSlippageBps`
@@ -42,12 +43,14 @@ description: Creates quote-first Four.meme buy and sell execution plans with sli
 4. Ask for explicit order confirmation (`CONFIRM_BUY` or `CONFIRM_SELL`).
 5. Execute trade after confirmation:
    ```bash
-   npx fourmeme buy <tokenAddress> <amountOrFunds> ...
-   npx fourmeme sell <tokenAddress> <amountWei> [minFundsWei]
+   npx @four-meme/four-meme-ai@1.0.9 buy <tokenAddress> amount <amountWei> <maxFundsWei>
+   npx @four-meme/four-meme-ai@1.0.9 buy <tokenAddress> funds <fundsWei> <minAmountWei>
+   npx @four-meme/four-meme-ai@1.0.9 sell <tokenAddress> <amountWei> [minFundsWei]
    ```
+   Choose one buy mode. Derive and review the maximum spend or minimum output from the quote before executing; all integer amounts are asset base units.
 6. Reconcile with recent events:
    ```bash
-   npx fourmeme events <fromBlock> [toBlock]
+   npx @four-meme/four-meme-ai@1.0.9 events <fromBlock> [toBlock]
    ```
 
 ## Guardrails
