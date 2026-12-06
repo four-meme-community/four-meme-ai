@@ -12,7 +12,7 @@ Save a JSON file with integer base-unit amounts:
   "trader": "0x2222222222222222222222222222222222222222",
   "side": "buy",
   "mode": "budget",
-  "amountWei": "10000000000000000",
+  "amountBaseUnits": "10000000000000000",
   "slippageBps": 100,
   "settlement": "native",
   "proof": "0x"
@@ -20,7 +20,7 @@ Save a JSON file with integer base-unit amounts:
 ```
 
 - `side`: `buy` or `sell`. Buy `mode` is `amount` (exact meme-token amount) or `budget` (maximum spend). Sell uses `amount`.
-- `amountWei`: meme token base units for amount mode; quote-asset base units for quote budget; BNB wei for native budget.
+- `amountBaseUnits`: meme token base units for amount mode; the selected quote asset's base units for quote budget; BNB wei for native budget. An 8-decimal quote asset needs 100000000 base units for one token, not 1000000000000000000. The old `amountWei` spelling is accepted as an alias but means the same base units.
 - `settlement`: `quote` uses the token's ERC20 quote asset (including WBNB); `native` uses BNB; `wrappedNative` is available for sells and returns WBNB. For non-WBNB quotes, native and wrapped-native settlement require the Core ZapRouter route.
 - `slippageBps`: integer from 0 to 9999. Exact buys increase the payment ceiling; budget buys decrease minimum token output; sells decrease minimum proceeds.
 - `trader`: required for read-only quotes because some presets use trader-specific rules. Execution derives the wallet from `PRIVATE_KEY` and checks that it matches this field when present.
@@ -33,7 +33,7 @@ fourmeme openfour-trade-quote trade.json
 fourmeme openfour-trade trade.json
 ```
 
-`openfour-trade-quote` is read-only and prints the estimate, Core call, transaction value, limits and required approval. `openfour-trade` obtains a fresh estimate, approves exactly the necessary ERC20 amount if allowance is low, simulates the Core call, submits it, and waits for the receipt. It may send an approval transaction even if the later trade simulation fails. Check the quote and transaction limits before execution.
+`openfour-trade-quote` is read-only and prints the estimate, Core call, transaction value, limits, required approval, and on-chain token/quote metadata. `curveQuote` and `totalFee` are in quote-asset base units; a native zap buy's `userPays` is in BNB wei; a sell's `userReceives` is in the chosen settlement asset's base units. The output includes formatted payment/proceeds and a typed limit asset when metadata is available. If symbol or decimals are unavailable, verify the asset address and raw base units before trading. `openfour-trade` obtains a fresh estimate, approves exactly the necessary ERC20 amount if allowance is low, simulates the Core call, submits it, and waits for the receipt. It may send an approval transaction even if the later trade simulation fails. Check the quote and transaction limits before execution.
 
 The internal market only accepts phase `Trading (1)`. When a token reaches `Migrated (3)` or another non-trading phase, these commands stop; use a separately verified DEX route for migrated tokens.
 

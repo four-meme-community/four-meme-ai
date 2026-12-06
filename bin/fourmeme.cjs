@@ -88,6 +88,9 @@ Commands and parameters:
   openfour-templates
     List published OpenFour templates on BSC. Read-only.
 
+  openfour-quotes <templateId> [symbol-or-address-filter]
+    List current quote assets, decimals and amounts for one template. Read-only.
+
   openfour-schema <templateId> [quoteSymbol]
     Get all quote choices and on-chain module parameter schemas. Read-only.
 
@@ -197,7 +200,7 @@ if (cmd === 'openfour-trade' || cmd === 'openfour-trade-quote') {
 
 if (cmd.startsWith('openfour-')) {
   const subcommand = cmd.slice('openfour-'.length);
-  if (!['templates', 'schema', 'preview', 'quote', 'create-api', 'create-chain', 'create-instant'].includes(subcommand)) {
+  if (!['templates', 'quotes', 'schema', 'preview', 'quote', 'create-api', 'create-chain', 'create-instant'].includes(subcommand)) {
     console.error(`Unknown command: ${cmd}`);
     process.exit(1);
   }

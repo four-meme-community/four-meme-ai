@@ -33,6 +33,7 @@ When the user needs to create or trade meme tokens on four.meme (BSC), use the *
 | `create-chain` | `<createArgHex>` `<signatureHex>` `[--value=<wei>]` or `--` (stdin JSON) | Submit createToken on BSC. Env: PRIVATE_KEY. |
 | `create-instant` | `--image=` `--name=` `--short-name=` `--desc=` `--label=` `[--web-url=]` `[--twitter-url=]` `[--telegram-url=]` `[--pre-sale=<BNB>]` `[--fee-plan=false]` `[--value=<wei>]` `[--tax-options=<path>]` or `[--tax-token --tax-fee-rate=5 ...]` | One-shot create (API + chain). Same options as create-api plus `--value=` override. Env: PRIVATE_KEY. |
 | `openfour-templates` | *(none)* | List OpenFour templates (BSC). Read-only. |
+| `openfour-quotes` | `<templateId>` `[filter]` | List/filter current quote assets and decimals for a template. Read-only. |
 | `openfour-schema` | `<templateId>` `[quoteSymbol]` | All current quote choices and on-chain module schemas. Read-only. |
 | `openfour-preview` | `<config.json>` | Preview encoded OpenFour creation payload, template fee and context hash. Read-only. |
 | `openfour-quote` | `<api-output.json\|->` | Decode signed creation fee and presale amounts. Read-only. |

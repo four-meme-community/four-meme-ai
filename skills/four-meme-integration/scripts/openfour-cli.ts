@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
-import { buildCreatePayload, createOnChain, createViaApi, creationContextHash, getCreateSchema, getTemplateConfig, getTemplateConfigs, loadCreateInput, prepareChain, searchTemplates, selectTemplateConfig, type CreateData } from './openfour.js';
+import { buildCreatePayload, createOnChain, createViaApi, creationContextHash, getCreateSchema, getQuoteAssetMetadata, getTemplateConfig, getTemplateConfigs, loadCreateInput, parseExactUnits, prepareChain, searchTemplates, selectTemplateConfig, templateQuoteDecimals, verifyTemplateQuoteAsset, type CreateData } from './openfour.js';
+import { formatUnits } from 'viem';
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
@@ -8,6 +9,18 @@ async function main() {
     case 'templates':
       console.log(JSON.stringify(await searchTemplates(), null, 2));
       break;
+    case 'quotes': {
+      const templateId = args[0];
+      if (!templateId) throw new Error('Usage: fourmeme openfour-quotes <templateId> [symbol-or-address-filter]');
+      const rows = await getTemplateConfigs(templateId);
+      const query = args[1]?.toLowerCase();
+      const matches = rows.filter((row) => !query || String(row.symbol).toLowerCase().includes(query)
+        || String(row.symbolAddress).toLowerCase().includes(query));
+      console.log(JSON.stringify({ templateId, total: rows.length, matched: matches.length,
+        quotes: matches.map((row) => ({ symbol: row.symbol, address: row.symbolAddress,
+          decimals: row.decimals, raisedAmount: row.raisedAmount, createFeeBnb: row.createFee })) }, null, 2));
+      break;
+    }
     case 'schema': {
       const templateId = args[0];
       if (!templateId) throw new Error('Usage: fourmeme openfour-schema <templateId> [quoteSymbol]');
@@ -29,9 +42,14 @@ async function main() {
       if (input.expectedContextHash && contextHash.toLowerCase() !== input.expectedContextHash.toLowerCase()) {
         throw new Error('OpenFour template configuration or on-chain schema changed since preview; review the new values');
       }
+      const metadata = await verifyTemplateQuoteAsset(config);
       const payload = buildCreatePayload(input, config, schema.schemas, input.imgUrl ?? '<uploaded at create time>');
+      const quoteDecimals = templateQuoteDecimals(config);
       console.log(JSON.stringify({ previewOnly: true, core: schema.core, quoteAsset: config.symbolAddress,
-        createFee: config.createFee, quoteDecimals: config.decimals,
+        quoteSymbol: config.symbol, onchainQuoteSymbol: metadata.quoteSymbol,
+        quoteDecimals, presaleQuote: input.presaleQuote ?? '0',
+        presaleQuoteBaseUnits: parseExactUnits(String(input.presaleQuote ?? '0'), quoteDecimals, 'presaleQuote').toString(),
+        createFeeBnb: config.createFee,
         contextHash, payload }, null, 2));
       break;
     }
@@ -40,10 +58,16 @@ async function main() {
       const raw = args[0] === '-' ? readFileSync(0, 'utf8') : readFileSync(args[0], 'utf8');
       const data = JSON.parse(raw) as CreateData;
       const prepared = await prepareChain(data);
+      const metadata = await getQuoteAssetMetadata(prepared.quoteAsset);
       console.log(JSON.stringify({ core: prepared.core, quoteAsset: prepared.quoteAsset,
+        quoteSymbol: metadata.quoteSymbol, quoteDecimals: metadata.quoteDecimals,
         presetId: prepared.presetId.toString(), createFeeWei: prepared.createFeeWei.toString(),
-        presaleQuoteWei: prepared.presaleQuoteWei.toString(), valueWei: prepared.valueWei.toString(),
-        erc20ApprovalMayBeNeeded: !prepared.presaleNative && prepared.presaleQuoteWei > 0n }, null, 2));
+        createFeeBnb: formatUnits(prepared.createFeeWei, 18),
+        presaleQuoteBaseUnits: prepared.presaleQuoteBaseUnits.toString(),
+        presaleQuote: metadata.quoteDecimals === null ? null : formatUnits(prepared.presaleQuoteBaseUnits, metadata.quoteDecimals),
+        valueWei: prepared.valueWei.toString(),
+        valueBnb: formatUnits(prepared.valueWei, 18),
+        erc20ApprovalMayBeNeeded: !prepared.presaleNative && prepared.presaleQuoteBaseUnits > 0n }, null, 2));
       break;
     }
     case 'create-api': {

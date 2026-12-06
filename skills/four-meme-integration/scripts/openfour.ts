@@ -93,6 +93,8 @@ const ERC20_ABI = parseAbi([
   'function allowance(address owner, address spender) view returns (uint256)',
   'function balanceOf(address owner) view returns (uint256)',
   'function approve(address spender, uint256 amount) returns (bool)',
+  'function decimals() view returns (uint8)',
+  'function symbol() view returns (string)',
 ]);
 
 function rpcUrl() { return process.env.BSC_RPC_URL || DEFAULT_RPC; }
@@ -170,9 +172,25 @@ export function selectTemplateConfig(configs: Record<string, unknown>[], quoteSy
     if (configs.length > 1) throw new Error('Template offers multiple quote assets; set quoteSymbol explicitly');
     return configs[0];
   }
-  const selected = configs.find((item) => String(item.symbol).toLowerCase() === quoteSymbol.toLowerCase());
-  if (!selected) throw new Error(`Template does not support quote symbol ${quoteSymbol}`);
-  return selected;
+  const byAddress = isAddress(quoteSymbol);
+  const matches = configs.filter((item) => String(byAddress ? item.symbolAddress : item.symbol).toLowerCase() === quoteSymbol.toLowerCase());
+  if (matches.length === 0) throw new Error(`Template does not support quote ${quoteSymbol}`);
+  if (matches.length > 1) throw new Error(`Quote ${quoteSymbol} is ambiguous; select its contract address`);
+  return matches[0];
+}
+
+export function templateQuoteDecimals(config: Record<string, unknown>): number {
+  const decimals = Number(config.decimals);
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) throw new Error('Template quote asset has invalid decimals');
+  return decimals;
+}
+
+export function parseExactUnits(value: string, decimals: number, label: string, signed = false): bigint {
+  const pattern = signed ? /^-?\d+(?:\.(\d+))?$/ : /^\d+(?:\.(\d+))?$/;
+  const match = pattern.exec(value);
+  if (!match) throw new Error(`${label} must be a decimal number`);
+  if ((match[1]?.length ?? 0) > decimals) throw new Error(`${label} exceeds ${decimals}-decimal precision`);
+  return parseUnits(value, decimals);
 }
 
 export async function getTemplateConfig(templateId: string, quoteSymbol?: string): Promise<Record<string, unknown>> {
@@ -267,8 +285,8 @@ function paramValue(param: ParamDescriptor, fields: Record<string, unknown>): un
     return text;
   }
   if (/^u?int\d*$/.test(param.abiType)) {
-    const number = param.decimals > 0 ? parseUnits(text, param.decimals) : BigInt(text);
-    const bound = (value: string) => param.decimals > 0 ? parseUnits(value, param.decimals) : BigInt(value);
+    const number = param.decimals > 0 ? parseExactUnits(text, param.decimals, param.name, param.abiType.startsWith('int')) : BigInt(text);
+    const bound = (value: string) => param.decimals > 0 ? parseExactUnits(value, param.decimals, `${param.name} bound`, param.abiType.startsWith('int')) : BigInt(value);
     if (param.minValue && number < bound(param.minValue)) throw new Error(`${param.name} is below schema minimum ${param.minValue}`);
     if (param.maxValue && number > bound(param.maxValue)) throw new Error(`${param.name} exceeds schema maximum ${param.maxValue}`);
     return number;
@@ -287,6 +305,8 @@ export function encodeModuleParams(schema: ModuleSchema, fields: Record<string, 
 
 export function buildCreatePayload(input: CreateInput, config: Record<string, unknown>, schemas: Schemas, imgUrl: string) {
   const templateId = Number(checkedId(input.templateId));
+  const decimals = templateQuoteDecimals(config);
+  parseExactUnits(String(input.presaleQuote ?? '0'), decimals, 'presaleQuote');
   for (const name of Object.keys(input.fields ?? {})) {
     if (!MODULES.includes(name as ModuleName)) throw new Error(`Unknown module ${name}`);
   }
@@ -314,6 +334,7 @@ export function buildCreatePayload(input: CreateInput, config: Record<string, un
   for (const key of ['totalSupply', 'saleAmount', 'raisedAmount'] as const) {
     if (payload[key] === undefined || payload[key] === '') throw new Error(`Missing ${key} in template config and input`);
   }
+  parseExactUnits(String(payload.raisedAmount), decimals, 'raisedAmount');
   return payload;
 }
 
@@ -372,6 +393,7 @@ export async function createViaApi(input: CreateInput): Promise<CreateData> {
   if (typeof config.symbolAddress !== 'string' || !isAddress(config.symbolAddress)) {
     throw new Error('Template config has no valid quote asset');
   }
+  await verifyTemplateQuoteAsset(config);
   if (input.expectedContextHash && creationContextHash(config, schema).toLowerCase() !== input.expectedContextHash.toLowerCase()) {
     throw new Error('OpenFour template configuration or on-chain schema changed since preview; refresh preview and review the new values');
   }
@@ -394,8 +416,7 @@ export async function createViaApi(input: CreateInput): Promise<CreateData> {
   if (signed.initParams.quoteAsset.toLowerCase() !== config.symbolAddress.toLowerCase()) {
     throw new Error('API signed a different quote asset');
   }
-  if (config.decimals !== undefined &&
-      signed.presaleQuote !== parseUnits(String(input.presaleQuote ?? '0'), Number(config.decimals))) {
+  if (signed.presaleQuote !== parseExactUnits(String(input.presaleQuote ?? '0'), templateQuoteDecimals(config), 'presaleQuote')) {
     throw new Error('API signed a different presale budget from the requested amount');
   }
   return result;
@@ -427,7 +448,7 @@ export function computeCreatePayment(decoded: ReturnType<typeof decodeCreateArg>
   const presaleNative = quoteAsset.toLowerCase() === wrappedNative.toLowerCase();
   const valueWei = decoded.createFee + (presaleNative ? decoded.presaleQuote : 0n);
   return { quoteAsset, presaleNative, valueWei,
-    createFeeWei: decoded.createFee, presaleQuoteWei: decoded.presaleQuote,
+    createFeeWei: decoded.createFee, presaleQuoteBaseUnits: decoded.presaleQuote,
     presetId: decoded.presetId };
 }
 
@@ -438,6 +459,29 @@ export async function prepareChain(data: CreateData) {
   return { core, wrappedNative, ...computeCreatePayment(decodeCreateArg(data.createArg), wrappedNative) };
 }
 
+export async function getQuoteAssetMetadata(quoteAsset: `0x${string}`) {
+  const client = publicClient();
+  const [decimalsResult, symbolResult] = await Promise.allSettled([
+    client.readContract({ address: quoteAsset, abi: ERC20_ABI, functionName: 'decimals' }),
+    client.readContract({ address: quoteAsset, abi: ERC20_ABI, functionName: 'symbol' }),
+  ]);
+  const quoteDecimals = decimalsResult.status === 'fulfilled' && decimalsResult.value <= 36 ? decimalsResult.value : null;
+  const quoteSymbol = symbolResult.status === 'fulfilled' ? symbolResult.value : null;
+  return { quoteDecimals, quoteSymbol };
+}
+
+export async function verifyTemplateQuoteAsset(config: Record<string, unknown>) {
+  if (typeof config.symbolAddress !== 'string' || !isAddress(config.symbolAddress)) {
+    throw new Error('Template config has no valid quote asset');
+  }
+  const metadata = await getQuoteAssetMetadata(config.symbolAddress);
+  if (metadata.quoteDecimals === null) throw new Error('Cannot verify selected quote asset decimals on-chain');
+  if (metadata.quoteDecimals !== templateQuoteDecimals(config)) {
+    throw new Error(`Template quote decimals (${config.decimals}) differ from on-chain token decimals (${metadata.quoteDecimals})`);
+  }
+  return metadata;
+}
+
 export async function createOnChain(data: CreateData) {
   const account = keyAccount();
   const client = publicClient();
@@ -446,12 +490,12 @@ export async function createOnChain(data: CreateData) {
   const normalizedArg = normalizeCreateArg(data.createArg).createArg;
   const wallet = createWalletClient({ account, chain: bsc, transport: http(rpcUrl()) });
   let approvalHash: Hex | undefined;
-  if (!prepared.presaleNative && prepared.presaleQuoteWei > 0n) {
+  if (!prepared.presaleNative && prepared.presaleQuoteBaseUnits > 0n) {
     const balance = await client.readContract({ address: prepared.quoteAsset, abi: ERC20_ABI, functionName: 'balanceOf', args: [account.address] });
-    if (balance < prepared.presaleQuoteWei) throw new Error('Insufficient quote token balance for presale');
+    if (balance < prepared.presaleQuoteBaseUnits) throw new Error('Insufficient quote token balance for presale');
     const allowance = await client.readContract({ address: prepared.quoteAsset, abi: ERC20_ABI, functionName: 'allowance', args: [account.address, prepared.core] });
-    if (allowance < prepared.presaleQuoteWei) {
-      const approval = await client.simulateContract({ address: prepared.quoteAsset, abi: ERC20_ABI, functionName: 'approve', args: [prepared.core, prepared.presaleQuoteWei], account });
+    if (allowance < prepared.presaleQuoteBaseUnits) {
+      const approval = await client.simulateContract({ address: prepared.quoteAsset, abi: ERC20_ABI, functionName: 'approve', args: [prepared.core, prepared.presaleQuoteBaseUnits], account });
       approvalHash = await wallet.writeContract(approval.request);
       const approvalReceipt = await client.waitForTransactionReceipt({ hash: approvalHash });
       if (approvalReceipt.status !== 'success') throw new Error('Quote token approval reverted');

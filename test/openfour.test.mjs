@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { decodeAbiParameters, decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionResult } from 'viem';
+import { decodeAbiParameters, decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionResult, parseAbi } from 'viem';
 import { OPENFOUR_CORE_ABI, OPENFOUR_REGISTRY_ABI, OPENFOUR_TOOLS_ABI } from '../skills/four-meme-integration/scripts/openfour-abi.ts';
-import { buildCreatePayload, computeCreatePayment, CREATE_ARG_ABI, createViaApi, creationContextHash, decodeCreateArg, encodeModuleParams, normalizeCreateArg, OPENFOUR_REGISTRY_BSC, prepareChain, selectTemplateConfig, tokenAddressFromLogs } from '../skills/four-meme-integration/scripts/openfour.ts';
+import { buildCreatePayload, computeCreatePayment, CREATE_ARG_ABI, createViaApi, creationContextHash, decodeCreateArg, encodeModuleParams, getQuoteAssetMetadata, normalizeCreateArg, OPENFOUR_REGISTRY_BSC, prepareChain, selectTemplateConfig, tokenAddressFromLogs, verifyTemplateQuoteAsset } from '../skills/four-meme-integration/scripts/openfour.ts';
 
 const quote = '0x1111111111111111111111111111111111111111';
 const otherQuote = '0x2222222222222222222222222222222222222222';
@@ -16,6 +16,8 @@ test('multiple live quote configurations require an explicit selection', () => {
   assert.throws(() => selectTemplateConfig(configs), /multiple quote assets/);
   assert.equal(selectTemplateConfig(configs, 'usdt').symbolAddress, otherQuote);
   assert.throws(() => selectTemplateConfig(configs, 'BAD'), /does not support/);
+  assert.throws(() => selectTemplateConfig([{ symbol: 'ABC', symbolAddress: quote }, { symbol: 'ABC', symbolAddress: otherQuote }], 'ABC'), /ambiguous/);
+  assert.equal(selectTemplateConfig([{ symbol: 'ABC', symbolAddress: quote }, { symbol: 'ABC', symbolAddress: otherQuote }], otherQuote).symbolAddress, otherQuote);
   assert.equal(selectTemplateConfig([configs[0]]).symbol, 'BNB');
 });
 
@@ -57,7 +59,7 @@ test('payload uses selected template config and six module byte fields', () => {
   const payload = buildCreatePayload({
     templateId: '1778027615722', name: 'Example', shortName: 'EX', desc: 'description',
     imgUrl: 'https://example.com/token.png', presaleQuote: '0',
-  }, { symbol: 'BNC4', totalSupply: '1000000000', saleAmount: '800000000', raisedAmount: '18' },
+  }, { symbol: 'BNC4', decimals: 18, totalSupply: '1000000000', saleAmount: '800000000', raisedAmount: '18' },
   { token: empty, vault: empty, curve: empty, trade: empty, migrate: empty, customData: empty },
   'https://example.com/token.png');
   assert.equal(payload.templateId, 1778027615722);
@@ -67,6 +69,15 @@ test('payload uses selected template config and six module byte fields', () => {
     tokenParams: '0x', vaultParams: '0x', curveParams: '0x', tradeParams: '0x',
     migrateParams: '0x', customDataParams: '0x',
   });
+});
+
+test('creation rejects quote amounts beyond the selected asset precision', () => {
+  const input = { templateId: '1', name: 'Example', shortName: 'EX', desc: 'description',
+    imgUrl: 'https://example.com/token.png', presaleQuote: '1.000000001' };
+  const config = { symbol: 'BEM', decimals: 8, totalSupply: '1000', saleAmount: '800', raisedAmount: '100.1' };
+  const schemas = { token: empty, vault: empty, curve: empty, trade: empty, migrate: empty, customData: empty };
+  assert.throws(() => buildCreatePayload(input, config, schemas, input.imgUrl), /8-decimal precision/);
+  assert.equal(buildCreatePayload({ ...input, presaleQuote: '1.00000001' }, config, schemas, input.imgUrl).presaleQuote, '1.00000001');
 });
 
 test('createArg fee uses native presale only for wrapped-native quote', () => {
@@ -131,10 +142,12 @@ test('OpenFour API creation uses template schema, BSC login and signed response'
   const originalKey = process.env.PRIVATE_KEY;
   const core = '0x3333333333333333333333333333333333333333';
   const tools = '0x4444444444444444444444444444444444444444';
+  const erc20MetadataAbi = parseAbi(['function decimals() view returns (uint8)', 'function symbol() view returns (string)']);
   const tempDir = mkdtempSync(join(tmpdir(), 'openfour-test-'));
   const imagePath = join(tempDir, 'logo.png');
   writeFileSync(imagePath, Buffer.from('test image bytes'));
   const calls = [];
+  let apiQuoteDecimals = 18;
   const createArg = encodeAbiParameters(CREATE_ARG_ABI, [{
     requestId: 1n, presetId: 1778027615722n, validTimestamp: 9999999999n,
     createFee: 0n, presaleQuote: 0n, antiSniperEnabled: false,
@@ -160,18 +173,21 @@ test('OpenFour API creation uses template schema, BSC login and signed response'
         const tx = rpc.params[0];
         const isRegistry = tx.to.toLowerCase() === OPENFOUR_REGISTRY_BSC.toLowerCase();
         const isCore = tx.to.toLowerCase() === core.toLowerCase();
-        const abi = isRegistry ? OPENFOUR_REGISTRY_ABI : isCore ? OPENFOUR_CORE_ABI : OPENFOUR_TOOLS_ABI;
+        const abi = isRegistry ? OPENFOUR_REGISTRY_ABI : isCore ? OPENFOUR_CORE_ABI
+          : tx.to.toLowerCase() === quote.toLowerCase() ? erc20MetadataAbi : OPENFOUR_TOOLS_ABI;
         const { functionName } = decodeFunctionData({ abi, data: tx.data });
         const result = functionName === 'openFourCore' ? core
           : functionName === 'openFourTool' ? tools
           : functionName === 'wrappedNative' ? otherQuote
+          : functionName === 'decimals' ? 18
+          : functionName === 'symbol' ? 'BNC4'
           : functionName === 'getTokenBaseSchema' ? []
           : Array.from({ length: 6 }, () => ({ kind: 'empty', version: 1, params: [] }));
         return response({ jsonrpc: '2.0', id: rpc.id, result: encodeFunctionResult({ abi, functionName, result }) });
       }
       const path = new URL(url).pathname;
       calls.push({ path, body: init.body instanceof FormData ? '[multipart]' : init.body ? JSON.parse(init.body) : null, headers: init.headers });
-      if (path.endsWith('/public/token_template/config')) return response({ code: 0, data: [{ symbol: 'BNC4', symbolAddress: quote, totalSupply: '1', saleAmount: '0.8', raisedAmount: '18' }] });
+      if (path.endsWith('/public/token_template/config')) return response({ code: 0, data: [{ symbol: 'BNC4', symbolAddress: quote, decimals: apiQuoteDecimals, totalSupply: '1', saleAmount: '0.8', raisedAmount: '18' }] });
       if (path.endsWith('/private/user/nonce/generate')) return response({ code: 0, data: '123' });
       if (path.endsWith('/private/user/login/dex')) return response({ code: 0, data: 'access-token' });
       if (path.endsWith('/private/token/upload')) return response({ code: 0, data: { url: 'https://example.com/token.png' } });
@@ -181,6 +197,10 @@ test('OpenFour API creation uses template schema, BSC login and signed response'
     const input = { templateId: '1778027615722', name: 'Example', shortName: 'EX', desc: 'description', imagePath };
     await assert.rejects(createViaApi({ ...input, expectedContextHash: `0x${'0'.repeat(64)}` }), /changed since preview/);
     assert.equal(calls.some((call) => call.path.endsWith('/private/user/nonce/generate')), false);
+    apiQuoteDecimals = 8;
+    await assert.rejects(createViaApi(input), /differ from on-chain/);
+    assert.equal(calls.some((call) => call.path.endsWith('/private/user/nonce/generate')), false);
+    apiQuoteDecimals = 18;
     const result = await createViaApi(input);
     assert.equal(result.createArg, createArg);
     assert.equal(result.tokenId, '42');
@@ -194,6 +214,9 @@ test('OpenFour API creation uses template schema, BSC login and signed response'
     const prepared = await prepareChain(result);
     assert.equal(prepared.core, core);
     assert.equal(prepared.valueWei, 0n);
+    const metadata = await getQuoteAssetMetadata(quote);
+    assert.deepEqual(metadata, { quoteDecimals: 18, quoteSymbol: 'BNC4' });
+    await assert.rejects(verifyTemplateQuoteAsset({ symbolAddress: quote, decimals: 8 }), /differ from on-chain/);
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
     globalThis.fetch = originalFetch;
